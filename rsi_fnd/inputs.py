@@ -25,3 +25,4 @@ def content(sample, fields, max_frames):
         data = base64.b64encode(p.read_bytes()).decode()
         items.append({"type": "image_url", "image_url": {"url": f"data:{mime};base64,{data}"}})
     return items
+

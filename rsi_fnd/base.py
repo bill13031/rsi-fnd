@@ -115,3 +115,4 @@ def evaluate(rows, mode):
         scores.append(f1)
     result["macro_f1"] = sum(scores)/2
     return result
+
