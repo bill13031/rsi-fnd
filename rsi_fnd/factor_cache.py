@@ -297,7 +297,7 @@ def main():
                     continue
                 actual+=not result["cache_hit"]
                 if result["output"] is None:
-                    invalid += 1
+                    invalid+=1
                     failures.append({"video_id":s["video_id"],"factor_id":fid,
                                      "error":result.get("error")})
             print(canonical({"video_id":s["video_id"],"new_calls":actual,"invalid":invalid}),flush=True)
