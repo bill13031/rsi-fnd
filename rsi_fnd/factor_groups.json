@@ -1,0 +1,84 @@
+{
+  "version": "v1",
+  "groups": {
+    "claim": [
+      "claim_plausibility_001",
+      "claim_plausibility_004",
+      "claim_plausibility_002",
+      "post_claim_presence_002",
+      "post_claim_presence_003",
+      "post_claim_presence_001",
+      "reasoning_evidence_sufficiency_001",
+      "claim_context_consistency_001"
+    ],
+    "alignment": [
+      "factor_iter_1_021",
+      "factor_iter_2_002",
+      "factor_iter_1_062",
+      "frame_title_alignment_004",
+      "factor_iter_1_011",
+      "factor_iter_1_001",
+      "factor_iter_4_001",
+      "claim_evidence_support_002",
+      "factor_iter_1_007",
+      "factor_iter_1_008",
+      "claim_evidence_support_005",
+      "factor_iter_1_048",
+      "post_internal_consistency_002"
+    ],
+    "source": [
+      "factor_iter_1_005",
+      "factor_iter_1_028",
+      "factor_iter_1_039",
+      "factor_iter_1_002",
+      "factor_iter_1_063",
+      "factor_iter_1_029",
+      "factor_iter_1_042",
+      "factor_iter_1_017",
+      "factor_iter_1_070",
+      "factor_iter_1_060",
+      "factor_iter_2_007",
+      "publisher_verified",
+      "factor_iter_1_031",
+      "factor_iter_1_022",
+      "factor_iter_1_003",
+      "publisher_source_credibility_004"
+    ],
+    "temporal_spatial": [
+      "factor_iter_1_015",
+      "factor_iter_1_038",
+      "factor_iter_1_071",
+      "factor_iter_1_072",
+      "factor_iter_2_004",
+      "factor_iter_1_016"
+    ],
+    "editing": [
+      "factor_iter_1_019",
+      "factor_iter_1_041",
+      "factor_iter_1_037",
+      "factor_iter_4_008",
+      "factor_iter_4_003",
+      "factor_iter_1_078"
+    ],
+    "framing": [
+      "factor_iter_1_044",
+      "factor_iter_1_066",
+      "factor_iter_4_009",
+      "factor_iter_3_005",
+      "factor_iter_1_006",
+      "factor_iter_3_006",
+      "post_framing_style_001",
+      "factor_iter_1_068",
+      "factor_iter_1_052",
+      "factor_iter_1_035",
+      "post_framing_style_002",
+      "post_framing_style_004",
+      "factor_iter_4_007"
+    ],
+    "visual": [
+      "frame_visual_authenticity_004",
+      "frame_visual_authenticity_003",
+      "frame_visual_authenticity_001"
+    ]
+  }
+}
