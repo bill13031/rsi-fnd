@@ -226,7 +226,7 @@ class ExplorationTests(unittest.TestCase):
             self.assertEqual(client.prompts[-1],DIRECT)
             self.assertEqual(len(client.prompts),5)
             again=explore_sample(db,client,cfg,sample,row,factors,[["a"]])
-            self.assertEqual(result["category"],"factor_repaired")
+            self.assertEqual(again["category"],"factor_repaired")
             self.assertEqual(len(client.prompts),5)
             row["label"]="real"
             self.assertEqual(explore_sample(db,client,cfg,sample,row,factors,[["a"]])["category"],"base_correct")
