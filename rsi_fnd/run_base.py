@@ -107,7 +107,7 @@ def main():
               "labels":labels,"reason":REASON,"judge":JUDGE,"direct":None if a.no_direct else DIRECT}
     mp=out/"manifest.json"
     if mp.exists() and json.loads(mp.read_text())!=manifest:
-        raise ValueError("Run configuration changed; choose a new output directory")
+        raise ValueError("Run configuration changed; use a new output directory")
     mp.write_text(canonical(manifest),encoding="utf-8")
     db=open_cache(a.cache)
     try:
