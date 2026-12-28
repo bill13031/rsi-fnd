@@ -6,8 +6,7 @@ import math
 import os
 from pathlib import Path
 
-from phase0_io import JsonlDataset
-from .base import canonical, invoke, open_cache
+from .base import canonical, invoke, open_cache, parse_with_validator
 from .inputs import content, normalize
 
 def load_factors(path):
@@ -33,13 +32,13 @@ def key(dataset,sid,fid):
     return canonical([dataset,str(sid),operation(fid)])
 
 def parse_reason(raw):
-    raw=raw.strip()
-    if raw.startswith("```"):
-        raw=raw.split("\n",1)[1].rsplit("```",1)[0].strip()
-    obj=json.loads(raw)
-    if not isinstance(obj,dict) or not isinstance(obj.get("reasoning"),str) or not obj["reasoning"].strip():
-        raise ValueError("Expected nonempty natural-language reasoning")
-    return {"reasoning":obj["reasoning"].strip()}
+    def validate(obj):
+        value=next((obj[k] for k in ("reasoning","reason","analysis")
+                    if isinstance(obj.get(k),str) and obj[k].strip()),None)
+        if value is None:
+            raise ValueError("Expected nonempty natural-language reasoning")
+        return {"reasoning":value.strip()}
+    return parse_with_validator(raw,validate)
 
 def read_reason(db,dataset,sid,fid):
     row=db.execute("SELECT value FROM operation_cache WHERE key=?",(key(dataset,sid,fid),)).fetchone()
@@ -92,6 +91,7 @@ def setup(a):
         raise ValueError("Use audited label-free media fields")
     if a.limit<0 or min(a.max_frames,a.max_tokens)<1 or not Path(a.data).is_file():
         raise ValueError("Invalid input or budget")
+    from phase0_io import JsonlDataset
     ds=JsonlDataset(a.data,a.frames)
     samples=ds.sample(a.limit,a.seed) if a.limit else list(ds)
     if not samples:
@@ -103,7 +103,8 @@ def setup(a):
 
 def client_for(cfg):
     from openai import OpenAI
-    return OpenAI(base_url=cfg["base_url"],api_key=os.environ.get("OPENAI_API_KEY","EMPTY"),timeout=120,max_retries=2)
+    return OpenAI(base_url=cfg["base_url"],api_key=os.environ.get("OPENAI_API_KEY","EMPTY"),timeout=120,
+                  max_retries=cfg.get("client_max_retries",2))
 
 def media(sample,cfg):
     if cfg["text_only"]:

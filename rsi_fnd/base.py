@@ -1,6 +1,7 @@
 """Shared model invocation, explicit operation cache and classification metrics."""
 import hashlib
 import json
+import re
 import sqlite3
 from pathlib import Path
 
@@ -29,25 +30,84 @@ def canonical(x):
 def digest(x):
     return hashlib.sha256(canonical(x).encode()).hexdigest()
 
+def json_objects(raw):
+    """Yield JSON objects from plain JSON, fences, surrounding prose, or nested output."""
+    if isinstance(raw, dict):
+        yield raw
+        return
+    if isinstance(raw, bytes):
+        raw = raw.decode("utf-8-sig")
+    if isinstance(raw, list):
+        raw = "\n".join(block.get("text", "") for block in raw if isinstance(block, dict))
+    if not isinstance(raw, str):
+        raise TypeError("Model output must be text or a JSON object")
+    text = raw.strip()
+    if not text:
+        raise ValueError("Empty model output")
+    candidates = [text]
+    candidates.extend(m.group(1).strip() for m in re.finditer(
+        r"```(?:json|JSON)?\s*(.*?)```", text, re.S))
+    decoder = json.JSONDecoder()
+    for candidate in list(candidates):
+        try:
+            obj = json.loads(candidate)
+            if isinstance(obj, dict):
+                yield obj
+        except (ValueError, TypeError):
+            pass
+    for match in re.finditer(r"\{", text):
+        try:
+            obj, _ = decoder.raw_decode(text[match.start():])
+            if isinstance(obj, dict):
+                yield obj
+        except (ValueError, TypeError):
+            continue
+
+
+def parse_with_validator(raw, validator):
+    """Try every recoverable JSON object; tolerate formatting, never relax semantics."""
+    errors = []
+    try:
+        candidates = json_objects(raw)
+        for obj in candidates:
+            try:
+                return validator(obj)
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+                errors.append(str(exc))
+    except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+        errors.append(str(exc))
+    raise ValueError("No valid JSON object" + (": " + errors[-1] if errors else ""))
+
+
 def parse(raw, classification=False):
-    raw = raw.strip()
-    if raw.startswith("```") and raw.endswith("```"):
-        raw = raw.split("\n", 1)[1].rsplit("```", 1)[0].strip()
-    obj = json.loads(raw)
-    if not isinstance(obj, dict):
-        raise ValueError("Expected JSON object")
-    if classification:
-        obj["prediction"] = normalize(obj["prediction"])
-        if not isinstance(obj.get("reason"), str):
-            raise ValueError("Missing reason")
-    return obj
+    def validate(obj):
+        if not isinstance(obj, dict):
+            raise ValueError("Expected JSON object")
+        obj = dict(obj)
+        if isinstance(obj.get("output"), dict) and not any(
+                k in obj for k in ("prediction", "label", "result", "final_prediction", "verdict")):
+            obj = dict(obj["output"])
+        if classification:
+            prediction = next((obj[k] for k in
+                               ("prediction", "final_prediction", "label", "result", "verdict")
+                               if k in obj), None)
+            obj["prediction"] = normalize(prediction)
+            reason = next((obj[k] for k in ("reason", "reasoning", "rationale", "explanation")
+                           if isinstance(obj.get(k), str)), None)
+            if reason is None or not reason.strip():
+                raise ValueError("Missing nonempty reason")
+            obj["reason"] = reason.strip()
+        return obj
+    return parse_with_validator(raw, validate)
+
 
 def parse_reasoning(raw):
-    obj = parse(raw)
-    for field in ("observations", "interpretation", "limitations"):
-        if field not in obj:
-            raise ValueError("Missing reasoning field: " + field)
-    return obj
+    def validate(obj):
+        for field in ("observations", "interpretation", "limitations"):
+            if field not in obj:
+                raise ValueError("Missing reasoning field: " + field)
+        return obj
+    return parse_with_validator(raw, validate)
 
 def open_cache(path):
     Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -62,6 +122,13 @@ def invoke(db, client, cfg, instruction, items, classification=False, *, sample_
         row = db.execute("SELECT value FROM operation_cache WHERE key=?", (key,)).fetchone()
         if row and "all" not in overwrite and operation_id not in overwrite:
             saved = json.loads(row[0])
+            if saved.get("output") is None:
+                raise ValueError("Cached output is invalid")
+            try:
+                saved["output"] = (validator(canonical(saved["output"])) if validator else
+                                   parse(canonical(saved["output"]), classification))
+            except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+                raise ValueError("Cached output failed current validation") from exc
             provenance = saved.get("provenance", {})
             return {**saved, "key": key, "cache_hit": True,
                     "provenance_mismatch": any(provenance.get(k) != cfg[k] for k in ("model", "model_revision")),
@@ -81,6 +148,13 @@ def invoke(db, client, cfg, instruction, items, classification=False, *, sample_
     row = db.execute("SELECT value FROM operation_cache WHERE key=?", (key,)).fetchone()
     if row and "all" not in overwrite and operation_id not in overwrite:
         saved = json.loads(row[0])
+        if saved.get("output") is None:
+            raise ValueError("Cached output is invalid")
+        try:
+            saved["output"] = (validator(canonical(saved["output"])) if validator else
+                               parse(canonical(saved["output"]), classification))
+        except (ValueError, KeyError, TypeError, IndexError, AttributeError) as exc:
+            raise ValueError("Cached output failed current validation") from exc
         return {**saved, "key": key, "cache_hit": True,
                 "provenance_mismatch": saved.get("provenance") != provenance}
     response = client.chat.completions.create(**request)
@@ -98,10 +172,37 @@ def invoke(db, client, cfg, instruction, items, classification=False, *, sample_
             db.execute("INSERT OR REPLACE INTO operation_cache VALUES (?,?)", (key, canonical(result)))
     return {**result, "key": key, "cache_hit": False}
 
+
+def invoke_checked(db, client, cfg, instruction, items, classification=False, *, sample_id,
+                   operation_id, validator=None, max_format_retries=1, before_attempt=None):
+    """Retry invalid content only. API/client exceptions propagate without an automatic retry."""
+    if type(max_format_retries) is not int or max_format_retries < 0:
+        raise ValueError("max_format_retries must be a non-bool nonnegative integer")
+    attempts = []
+    result = None
+    for attempt in range(max_format_retries + 1):
+        if before_attempt is not None:
+            before_attempt()
+        # Retries keep the exact logical request identity so a successful retry can be replayed.
+        # The prompt already contains the schema; invalid responses are never cached.
+        result = invoke(db, client, cfg, instruction, items, classification,
+                        sample_id=sample_id, operation_id=operation_id, validator=validator)
+        if cfg.get("strict_provenance") and (
+                result.get("provenance_mismatch") or result.get("input_not_rechecked")):
+            raise ValueError("Cache provenance/input mismatch for " + operation_id)
+        attempts.append({"attempt": attempt, "cache_hit": result["cache_hit"],
+                         "error": result.get("error"), "raw": result.get("raw"),
+                         "usage": result.get("usage") or {}})
+        if result["output"] is not None:
+            break
+    return {**result, "format_attempts": len(attempts), "attempts": attempts,
+            "actual_calls": sum(not a["cache_hit"] for a in attempts)}
+
+
 def evaluate(rows, mode):
     pairs = [(r["label"], r.get(mode, {}).get("output") or {}) for r in rows]
     n = len(pairs)
-    result = {"n": n, "invalid": sum("prediction" not in p for _, p in pairs),
+    result = {"n": n, "invalid": sum(p.get("prediction") not in ("real", "fake") for _, p in pairs),
               "accuracy": sum(y == p.get("prediction") for y,p in pairs)/n if n else None}
     scores = []
     for label in ("real", "fake"):
